@@ -1,0 +1,45 @@
+# venting-server — systemd unit (Oracle free tier, Ubuntu)
+#
+# Install:
+#   sudo cp venting-server.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now venting-server
+#   sudo systemctl status venting-server
+#
+# The server runs as an unprivileged user, listens on 127.0.0.1:8080, and
+# Caddy (see Caddyfile) terminates TLS in front of it. The data directory
+# (invites + rating aggregates) lives under /var/lib/venting-server/data.
+# Adjust User/WorkingDirectory/paths to your install location.
+
+[Unit]
+Description=Venting app matching & signalling server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=venting
+Group=venting
+WorkingDirectory=/opt/venting-server
+ExecStart=/usr/bin/node /opt/venting-server/server.js
+Environment=PORT=8080
+Environment=HOST=127.0.0.1
+Environment=TRUST_PROXY=1
+Environment=DATA_DIR=/var/lib/venting-server/data
+# Direct TLS instead of a reverse proxy? Uncomment and point at real files:
+# Environment=TLS_CERT=/etc/letsencrypt/live/example.com/fullchain.pem
+# Environment=TLS_KEY=/etc/letsencrypt/live/example.com/privkey.pem
+Restart=always
+RestartSec=5
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/venting-server/data
+ProtectHome=true
+# Logs go to the journal only (connection events, random ids, no IPs):
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
