@@ -71,8 +71,16 @@ function issueInvite(days = 7) {
 }
 
 /**
- * Verify a token server-side only. One-time use.
- * @returns {{ ok: true, listenerId: string } | { ok: false, reason: 'invalid'|'used'|'expired' }}
+ * Verify a token server-side only.
+ *
+ * First successful use BINDS the invite to a fresh random listenerId
+ * (used for rating aggregation). The invite is NOT consumed: the same
+ * token re-verifies to the SAME listenerId until it expires, is revoked,
+ * or its listener is demoted — that is what lets a listener close the
+ * app and come back without pasting the link again (PROTOCOL.md).
+ *
+ * @returns {{ ok: true, listenerId: string, reused?: boolean }
+ *          | { ok: false, reason: 'invalid'|'expired'|'demoted' }}
  */
 function verifyInvite(token) {
   if (typeof token !== 'string') return { ok: false, reason: 'invalid' };
@@ -80,9 +88,21 @@ function verifyInvite(token) {
   const invites = loadInvites();
   const rec = invites[hash];
   if (!rec) return { ok: false, reason: 'invalid' };
-  if (rec.used) return { ok: false, reason: 'used' };
-  if (Date.now() > rec.expiresAt) return { ok: false, reason: 'expired' };
-  // Consume permanently on first successful use.
+  // Demoted first (before expiry): a demoted listener's re-entry must
+  // come back as 'demoted' (4403), not as a generic expired invite —
+  // the client shows the demoted message and clears the saved token.
+  // Belt-and-braces: demote also expires the invite (see below).
+  if (rec.listenerId && isDemoted(rec.listenerId)) return { ok: false, reason: 'demoted' };
+  // Expired (including revoked invites, whose expiresAt was set to now).
+  // >= on purpose: a revoke/demote must block re-entry at once.
+  if (Date.now() >= rec.expiresAt) return { ok: false, reason: 'expired' };
+  if (rec.used) {
+    // Re-entry with the same invite: same identity, so ratings keep
+    // aggregating under one listenerId. The token itself is never stored.
+    if (!rec.listenerId) return { ok: false, reason: 'invalid' };
+    return { ok: true, listenerId: rec.listenerId, reused: true };
+  }
+  // First successful use: bind a fresh listenerId to this invite.
   rec.used = true;
   rec.usedAt = Date.now();
   rec.listenerId = crypto.randomBytes(16).toString('hex');
