@@ -396,7 +396,10 @@ function handleHello(ws, client, msg, rawLen) {
       tryMatch();
       return;
     }
-    // Invite token: server-side verification only, one-time use.
+    // Invite token: server-side verification only. A used, unexpired,
+    // unrevoked invite re-verifies to the SAME listenerId (PROTOCOL.md:
+    // the listener stays a listener across restarts); only invalid,
+    // expired, revoked or demoted invites are refused.
     if (!isStr(msg.inviteToken, 128) || !TOKEN_RE.test(msg.inviteToken)) {
       if (!inviteFailLimiter.allow(client.ip, INVITE_FAIL_PER_15MIN_PER_IP, 15 * 60 * 1000)) {
         log('rate_limited_invite', client.id);
@@ -415,6 +418,13 @@ function handleHello(ws, client, msg, rawLen) {
         return;
       }
       log('invite_rejected', client.id);
+      // Demoted listeners get their own close code so the client can
+      // show the demoted message (and clear the saved token) instead of
+      // the generic invalid-invite one.
+      if (res.reason === 'demoted') {
+        reject(ws, 'demoted', 4403);
+        return;
+      }
       reject(ws, 'invalid_invite', 4401);
       return;
     }
