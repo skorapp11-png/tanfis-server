@@ -1,0 +1,20 @@
+# Caddyfile — TLS termination in front of the venting server (Oracle free tier)
+#
+# Replace vent.example.com with the real domain, then:
+#   sudo apt install caddy   (or follow https://caddyserver.com/docs/install)
+#   sudo cp Caddyfile /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+#
+# Caddy obtains and renews the TLS certificate automatically (Let's Encrypt).
+# The Node server itself listens on 127.0.0.1:8080 in plain ws:// and never
+# sees the internet directly. Clients always connect with wss://.
+
+vent.example.com {
+	reverse_proxy 127.0.0.1:8080
+
+	# Security headers (the server itself serves no HTTP pages, but harmless).
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+	}
+}
